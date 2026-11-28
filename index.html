@@ -275,7 +275,7 @@ tr.fr td:nth-child(4){color:var(--gold)}
 
 <script>
 {
-const LS='wmkasse-v1',APPV='16';
+const LS='wmkasse-v1',APPV='17';
 const DEF={
   people:['Kim','Marco','Sarah','Andrea'],
   pv:3,pfand:{tasse:{n:'Tasse',v:200},brett:{n:'Brett',v:1500},flasche:{n:'Flasche',v:50}},
@@ -367,7 +367,7 @@ function renderMenu(){
   for(const b of blocks){const n=b.t.length;if(n<=2&&rn+n<=4){row.push(b);rn+=n}else{flush();if(n<=2){row.push(b);rn=n}else h+=catHtml(b)}}
   flush();
   const op=openPoff();
-  $('menu').innerHTML=(op.length?`<div class="prow"><span class="pl">Poffertjes<br><b>${op.length} offen</b></span>${op.map(r=>{const k=r.sam?2:1,m=Math.floor((Date.now()-r.ts)/60000);return`<button class="pchip ${m>=10?'late':''}" data-pdone="${esc(r.id)}"><b>Nr. ${r.po}</b><span>${r.lines.filter(l=>l.cat==='poff').map(l=>`${qf(l.q*k)}× ${esc(pName(l))}`).join(', ')}</span><small>${m<1?'jetzt':m+' Min'}</small></button>`}).join('')}</div>`:'')+(F?`<div class="fbanner"><b>Ausgeben</b> – die Getränke werden nicht kassiert. Artikel antippen, dann rechts wählen, wer ausgibt. Pfand kannst du rechts trotzdem kassieren. Abgerechnet wird später in der Auswertung.</div>`:'')+h;
+  $('menu').innerHTML=(op.length?`<div class="prow"><span class="pl">Poffertjes<br><b>${op.length} offen</b></span>${op.map(r=>{const m=Math.floor((Date.now()-r.ts)/60000);return`<button class="pchip ${m>=10?'late':''}" data-pdone="${esc(r.id)}" data-pi="${r.i}"><b>Nr. ${r.no}</b><span>${esc(r.txt)}</span><small>${m<1?'jetzt':m+' Min'}</small></button>`}).join('')}</div>`:'')+(F?`<div class="fbanner"><b>Ausgeben</b> – die Getränke werden nicht kassiert. Artikel antippen, dann rechts wählen, wer ausgibt. Pfand kannst du rechts trotzdem kassieren. Abgerechnet wird später in der Auswertung.</div>`:'')+h;
 }
 function renderCart(){
   const F=isF(),c=calc();
@@ -400,9 +400,9 @@ function setSync(){const el=$('sync'),sp=el.querySelector('span');
 function newRec(c,pay,extra){const ts=Date.now(),id=ts.toString(36)+Math.random().toString(36).slice(2,6);
   return{id,ts,u:ts,day:dayKey(ts),lines:c.lines,pfOut:c.pfOut,pfIn:c.pfIn,sub:c.sub,pf:c.pf,total:c.total,pay,void:false,dev:myDev,...(extra||{})}}
 const hasPoff=c=>c.lines.some(l=>l.cat==='poff');
-function nextPo(){const d=dayKey(Date.now());let m=0;for(const r of Object.values(sales))if(r.day===d&&r.po>m)m=r.po;return m+1}
-function tagPoff(c,rec){if(hasPoff(c)){rec.po=nextPo();rec.pd=0}return rec}
-const poMsg=r=>r.po?` · Poffertjes Nr. ${r.po}`:'';
+function nextPo(){const d=dayKey(Date.now());let m=0;for(const r of Object.values(sales)){if(r.day!==d)continue;if(r.po>m)m=r.po;if(Array.isArray(r.pq))for(const x of r.pq)if(x.no>m)m=x.no}return m+1}
+function tagPoff(c,rec,k=1){if(hasPoff(c)){let no=nextPo();rec.pq=[];for(const l of c.lines)if(l.cat==='poff')for(let i=0;i<Math.round(l.q*k);i++)rec.pq.push({no:no++,n:pName(l),d:0})}return rec}
+const poMsg=r=>{const q=r.pq||[];if(!q.length)return r.po?` · Poffertjes Nr. ${r.po}`:'';return q.length===1?` · Poffertjes Nr. ${q[0].no}`:` · Poffertjes Nr. ${q[0].no}–${q[q.length-1].no}`};
 function after(rec,msg){save();flush();resetCart();closeModal();renderKasse();setSync();
   toast(msg,()=>{voidSale(rec.id);toast('Storniert')});}
 function finalize(pay){const c=calc();if(c.empty)return;const rec=tagPoff(c,newRec(c,pay));store(rec);after(rec,`${pay==='bar'?'Bar':'Karte'} · ${fmt(rec.total)} gebucht`+poMsg(rec))}
@@ -410,7 +410,7 @@ function giveOut(name){const c=calc();if(c.empty)return;const rec=tagPoff(c,newR
 function giveSamco(){const c=calc();if(c.empty)return;const half=c.lines.map(l=>({...l,q:l.q/2})),sS=Math.round(c.sub/2),sM=c.sub-sS;
   const a=newRec({...c,lines:half},'frei',{by:'Sarah',paid:'',sub:sS,total:sS,sam:1});
   const b=newRec({...c,lines:half.map(l=>({...l})),pfOut:zero(),pfIn:zero(),pf:0},'frei',{by:'Marco',paid:'',sub:sM,total:sM,pf:0,sam:1});
-  tagPoff(c,a);b.id=a.id+'m';store(a);store(b);save();flush();resetCart();closeModal();renderKasse();setSync();
+  tagPoff(c,a,2);b.id=a.id+'m';store(a);store(b);save();flush();resetCart();closeModal();renderKasse();setSync();
   toast(`Samco gibt aus · Sarah ${fmt(sS)}, Marco ${fmt(sM)}`+(c.pf?` · ${fmt(c.pf)} Pfand bar kassiert`:'')+poMsg(a),()=>{voidSale(a.id);voidSale(b.id);toast('Storniert')});}
 function openEnt(){const ppl=[...people()];
   $('modal').innerHTML=`<h2>Bargeld entnehmen</h2><p class="note">Wird von der Bar-Summe abgezogen und pro Person gezählt.</p>
@@ -462,7 +462,10 @@ function openVar(g,keep){if(!keep)clearTimeout(varT);const c=cart(),F=isF(),its=
 function closeModal(){clearTimeout(varT);$('ov').classList.remove('on');payMode=null}
 
 const pName=l=>{const it=item(l.id);return (it&&it.vn)||l.n.replace(/^Poffertjes\s*/,'')};
-function openPoff(){return Object.values(sales).filter(r=>r.po&&!r.pd&&!r.void).sort((a,b)=>a.ts-b.ts)}
+function openPoff(){const o=[];for(const r of Object.values(sales)){if(r.void)continue;
+  if(Array.isArray(r.pq))r.pq.forEach((x,i)=>{if(!x.d)o.push({id:r.id,i,no:x.no,txt:x.n,ts:r.ts})});
+  else if(r.po&&!r.pd)o.push({id:r.id,i:-1,no:r.po,ts:r.ts,txt:r.lines.filter(l=>l.cat==='poff').map(l=>`${qf(l.q*(r.sam?2:1))}× ${pName(l)}`).join(', ')})}
+  return o.sort((a,b)=>a.ts-b.ts||a.no-b.no)}
 function renderBadge(){const n=openPoff().length,b=$('pbadge');if(!b)return;b.hidden=!n;b.textContent=n}
 function ago(ts){const m=Math.floor((Date.now()-ts)/60000);return m<1?'gerade eben':m===1?'vor 1 Min':`vor ${m} Min`}
 function poffCard(r,done){const t=new Date(r.ts).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});const k=r.sam?2:1;
@@ -476,7 +479,7 @@ function renderPoff(){const op=openPoff(),d=dayKey(Date.now());
   $('v-poff').innerHTML=`<div class="phead"><h2>Poffertjes-Bestellungen</h2><span>${op.length?op.length+' offen':'Alles ausgeliefert'}</span></div>
   ${op.length?`<p class="psum">Zu backen: ${Object.entries(sum).map(([n,q])=>`<b>${qf(q)}×</b> ${esc(n)}`).join(' · ')}</p><div class="pgrid">${op.map(r=>poffCard(r)).join('')}</div>`:'<p class="empty">Keine offenen Bestellungen. Neue erscheinen hier automatisch, sobald Poffertjes kassiert werden.</p>'}
   ${done.length?`<h3 class="pdh">Heute ausgeliefert (${done.length})</h3><div class="pgrid">${done.slice(0,12).map(r=>poffCard(r,true)).join('')}</div>`:''}`}
-function setPd(id,v){const r=sales[id];if(!r)return;store({...clone(r),pd:v,u:Date.now()});save();flush();setSync();renderAll()}
+function setPd(id,v,i=-1){const r=sales[id];if(!r)return;const n=clone(r);if(i>=0&&Array.isArray(n.pq)&&n.pq[i])n.pq[i].d=v;else n.pd=v;n.u=Date.now();store(n);save();flush();setSync();renderAll()}
 {const hh=()=>{const h=document.querySelector('header');if(h)document.documentElement.style.setProperty('--hh',h.offsetHeight+'px')};hh();addEventListener('resize',hh);setTimeout(hh,500);try{const hro=new ResizeObserver(hh);hro.observe(document.querySelector('header'))}catch(e){}}
 setInterval(()=>{if((view==='kasse'||view==='frei')&&openPoff().length&&!$('ov').classList.contains('on'))renderMenu()},30000);
 function setView(v){view=v;hist=[];document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-current',x.dataset.v===view));
@@ -486,7 +489,7 @@ function setView(v){view=v;hist=[];document.querySelectorAll('nav button').forEa
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.v){setView(d.v);return}
-  if(d.pdone){const r=sales[d.pdone];setPd(d.pdone,Date.now());toast(`Nr. ${r?r.po:''} ausgeliefert`,()=>{setPd(d.pdone,0);toast('Wieder offen')});return}
+  if(d.pdone){const i=+(d.pi??-1),r=sales[d.pdone],no=r?(i>=0&&r.pq&&r.pq[i]?r.pq[i].no:r.po):'';setPd(d.pdone,Date.now(),i);toast(`Nr. ${no} ausgeliefert`,()=>{setPd(d.pdone,0,i);toast('Wieder offen')});return}
   if(d.pundo){setPd(d.pundo,0);return}
   if(d.grp){openVar(d.grp);return}
   if('pdf' in d){makePdf(b);return}
@@ -570,6 +573,7 @@ function cleanRec(r){if(!r||typeof r!=='object'||!r.id||!Array.isArray(r.lines))
     pfOut:pf(r.pfOut),pfIn:pf(r.pfIn),sub:N(r.sub),pf:N(r.pf),total:N(r.total),pay,void:!!r.void};
   if(r.dev)o.dev=String(r.dev).slice(0,12);
   if(r.po){o.po=N(r.po);o.pd=N(r.pd)}
+  if(Array.isArray(r.pq))o.pq=r.pq.slice(0,200).map(x=>({no:N(x&&x.no),n:String(x&&x.n||'').slice(0,60),d:N(x&&x.d)}));
   if(pay==='frei'){o.by=String(r.by||'?').slice(0,30);o.paid=r.paid==='karte'?'karte':r.paid==='bar'?'bar':'';o.paidTs=N(r.paidTs);if(r.sam)o.sam=1}
   if(pay==='entnahme'){o.by=String(r.by||'?').slice(0,30);o.amt=N(r.amt)}
   return o;}
