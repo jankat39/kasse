@@ -1,5 +1,5 @@
 // Offline-Cache für die Kasse. Bei jedem Update die Versionsnummer erhöhen.
-const V = 'wmkasse-v19';
+const V = 'wmkasse-v20';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './jspdf.umd.min.js', './jspdf.plugin.autotable.min.js'];
 
 self.addEventListener('install', e => {
@@ -22,6 +22,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
+  if (req.url.includes('ntfy.sh')) return; // Live-Bestellungen nie zwischenspeichern
 
   // Seite selbst: mit Internet immer die neueste Version holen, ohne Internet aus dem Speicher
   if (req.mode === 'navigate') {

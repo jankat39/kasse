@@ -241,6 +241,13 @@ tr.fr td:nth-child(4){color:var(--gold)}
 .pchip{flex:none;font:inherit;text-align:left;border:2px solid var(--gold);background:#3f3626;color:var(--ink);border-radius:12px;padding:6px 10px;cursor:pointer;display:flex;align-items:center;gap:8px;max-width:340px;min-height:44px;scroll-snap-align:start}
 .pchip:active{background:#4d4230}.pchip.late{border-color:var(--red2);background:#5b2a24}
 .pchip b{color:var(--gold);font-size:17px;white-space:nowrap}.pchip span{font-weight:700;font-size:14px;line-height:1.2}.pchip small{color:var(--mut);font-size:12px;white-space:nowrap}
+#kitchen{position:fixed;inset:0;z-index:15;background:var(--bg);overflow:auto;padding:max(12px,env(safe-area-inset-top)) max(2vw,14px) 30px}
+.khead{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:8px}.khead h2{margin:0;font-size:34px;flex:1 1 auto}
+.kclock{font-family:"Patrick Hand",Nunito,cursive;font-size:30px;color:var(--gold)}
+.kst{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:6px}.kst::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--gold)}.kst.ok::before{background:var(--pine2)}
+.kgrid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.kgrid .pcard{min-height:170px}.kgrid .pcard ul{font-size:24px}.kgrid .pcard .pn{font-size:46px;white-space:nowrap}.pcard .ph{flex-wrap:wrap}
+.kassestat{margin:0 0 8px;color:var(--gold);font-size:13px}
+.kbox{background:var(--board);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:16px}.kbox h2{margin:0 0 6px;font-size:26px}
 </style>
 </head>
 <body>
@@ -256,6 +263,7 @@ tr.fr td:nth-child(4){color:var(--gold)}
 </header>
 <main>
   <div class="hint" id="hint" hidden><p>Für den Offline-Betrieb: in Safari auf <b>Teilen</b> tippen, dann <b>Zum Home-Bildschirm</b>. Danach startet die Kasse auch ohne Internet.</p><button class="btn sm" data-hint>OK</button></div>
+  <p id="kassestat" class="kassestat" hidden></p>
   <section class="view on" id="v-kasse">
     <div class="pos">
       <div id="menu"></div>
@@ -271,11 +279,12 @@ tr.fr td:nth-child(4){color:var(--gold)}
 </main>
 <div class="mobbar hide" id="mobbar"><span class="num" id="mobtot">0,00 €</span><button class="btn" id="mobgo">Zur Rechnung ↓</button></div>
 <div class="ov" id="ov"><div class="modal" id="modal"></div></div>
+<div id="kitchen" hidden><div class="khead"><h2>Poffertjes-Bestellungen</h2><span id="kclock" class="kclock"></span><span id="kstat" class="kst"></span><button class="btn sm" data-kexit>Zur Kasse</button></div><div id="kbody"></div></div>
 <div class="toast" id="toast"><span id="tmsg"></span><button class="btn sm" id="tundo">Rückgängig</button></div>
 
 <script>
 {
-const LS='wmkasse-v1',APPV='18';
+const LS='wmkasse-v1',APPV='19';
 const DEF={
   people:['Kim','Marco','Sarah','Andrea'],
   pv:3,pfand:{tasse:{n:'Tasse',v:200},brett:{n:'Brett',v:1500},flasche:{n:'Flasche',v:50}},
@@ -343,7 +352,7 @@ function migrate(m){if(!m||!Array.isArray(m.items))return m;
   if((m.pv||0)<2){const it=m.items.find(x=>x.id==='lum');if(it)it.p=400;m.pv=2}
   if((m.pv||0)<3){for(const id of ['gluh','gluh_s']){const it=m.items.find(x=>x.id===id);if(it){it.g='';delete it.vn}}m.pv=3}
   for(const it of m.items){if(it.g!==undefined)continue;const d=DEF.items.find(x=>x.id===it.id);if(d&&d.g){it.g=d.g;it.vn=d.vn}}return m}
-function store(rec){sales[rec.id]=rec;pending.add(rec.id)}
+function store(rec){const prev=sales[rec.id];sales[rec.id]=rec;pending.add(rec.id);if(!quietPub&&Array.isArray(rec.pq)&&rec.pq.length){if(!prev||(!!prev.void!==!!rec.void))pubOrder(rec)}}
 
 function calc(){
   const F=isF(),P=!F||freePf,c=cart(),lines=[],pfOut=zero(),pfIn=zero();let sub=0;
@@ -494,7 +503,7 @@ function renderPoff(){const op=openPoff(),d=dayKey(Date.now());
   $('v-poff').innerHTML=`<div class="phead"><h2>Poffertjes-Bestellungen</h2><span>${op.length?op.length+' offen':'Alles ausgeliefert'}</span></div>
   ${op.length?`<p class="psum">Zu backen: ${Object.entries(sum).map(([n,q])=>`<b>${qf(q)}×</b> ${esc(n)}`).join(' · ')}</p><div class="pgrid">${op.map(r=>poffCard(r)).join('')}</div>`:'<p class="empty">Keine offenen Bestellungen. Neue erscheinen hier automatisch, sobald Poffertjes kassiert werden.</p>'}
   ${done.length?`<h3 class="pdh">Heute ausgeliefert (${done.length})</h3><div class="pgrid">${done.slice(0,12).map(r=>poffCard(r,true)).join('')}</div>`:''}`}
-function setPd(id,v,i=-1){const r=sales[id];if(!r)return;const n=clone(r);if(i>=0&&Array.isArray(n.pq)&&n.pq[i])n.pq[i].d=v;else n.pd=v;n.u=Date.now();store(n);save();flush();setSync();renderAll()}
+function setPd(id,v,i=-1){const r=sales[id];if(!r)return;if(i>=0)pub({t:'d',id,i,d:v});const n=clone(r);if(i>=0&&Array.isArray(n.pq)&&n.pq[i])n.pq[i].d=v;else n.pd=v;n.u=Date.now();store(n);save();flush();setSync();renderAll()}
 {const hh=()=>{const h=document.querySelector('header');if(h)document.documentElement.style.setProperty('--hh',h.offsetHeight+'px')};hh();addEventListener('resize',hh);setTimeout(hh,500);try{const hro=new ResizeObserver(hh);hro.observe(document.querySelector('header'))}catch(e){}}
 setInterval(()=>{if((view==='kasse'||view==='frei')&&openPoff().length&&!$('ov').classList.contains('on'))renderMenu()},30000);
 function setView(v){view=v;hist=[];document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-current',x.dataset.v===view));
@@ -504,6 +513,10 @@ function setView(v){view=v;hist=[];document.querySelectorAll('nav button').forEa
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.v){setView(d.v);return}
+  if(d.kdone){const i=+d.ki,o=kq[d.kdone],no=o&&o.pq[i]?o.pq[i].no:'';kSet(d.kdone,i,Date.now());toast(`Nr. ${no} fertig`,()=>{kSet(d.kdone,i,0);toast('Wieder offen')});return}
+  if(d.kundo){kSet(d.kundo,+d.ki,0);return}
+  if('kenter' in d){kEnter();return}
+  if('kexit' in d){kExit(b);return}
   if(d.pdone){const i=+(d.pi??-1),r=sales[d.pdone],no=r?(i>=0&&r.pq&&r.pq[i]?r.pq[i].no:r.po):'';setPd(d.pdone,Date.now(),i);toast(`Nr. ${no} ausgeliefert`,()=>{setPd(d.pdone,0,i);toast('Wieder offen')});return}
   if(d.pundo){setPd(d.pundo,0);return}
   if(d.grp){openVar(d.grp);return}
@@ -734,7 +747,7 @@ async function wipe(b){
 function renderPreise(){
   const catO=v=>menu.cats.map(c=>`<option value="${esc(c.id)}" ${c.id===v?'selected':''}>${esc(c.n)}</option>`).join('');
   const pfO=v=>`<option value="">kein Pfand</option>`+PFK.map(k=>`<option value="${k}" ${k===v?'selected':''}>${esc(pl(k))}</option>`).join('');
-  $('v-preise').innerHTML=`<div class="card ptab"><h2>Wer darf ausgeben?</h2><p class="note">Namen mit Komma trennen. Erscheinen im Reiter „Ausgeben“ als Knöpfe.</p><input id="ppl" value="${esc(people().join(', '))}" aria-label="Namen"></div>
+  $('v-preise').innerHTML=`<div class="kbox"><h2>Poffertjes-Display</h2><p class="note">Auf dem Tablet am Poffertjes-Stand hier tippen. Es zeigt dann nur noch die Poffertjes-Bestellungen, die an den Kassen eingegeben werden – live, braucht Internet. Fertig getippte Bestellungen verschwinden auch an der Kasse.</p><button class="btn" style="background:var(--gold);color:#1d2224" data-kenter>Dieses Gerät als Poffertjes-Display nutzen</button></div><div class="card ptab"><h2>Wer darf ausgeben?</h2><p class="note">Namen mit Komma trennen. Erscheinen im Reiter „Ausgeben“ als Knöpfe.</p><input id="ppl" value="${esc(people().join(', '))}" aria-label="Namen"></div>
   <div class="card ptab"><h2>Pfand</h2><table><tbody>${PFK.map(k=>`<tr><td>${esc(pl(k))}</td><td><input class="pr" inputmode="decimal" data-pfv="${k}" value="${(menu.pfand[k].v/100).toFixed(2).replace('.',',')}"></td></tr>`).join('')}</tbody></table></div>
   <div class="card ptab"><h2>Artikel &amp; Preise</h2><p class="note"><span class="flag">Gelb markiert</span> = Preis stand nicht auf der Tafel, bitte prüfen. Speichern entfernt die Markierung. Geänderte Preise gehen beim nächsten Abgleich mit auf die anderen Geräte.<br><b>Kachel:</b> Artikel mit gleichem Kachel-Namen werden zu einer Kachel mit Sorten-Auswahl zusammengefasst (z. B. „Poffertjes“). Leer lassen = eigene Kachel. <b>Sorte:</b> der Text im Auswahlfenster.</p>
   <table class="stack"><thead><tr><th>Name</th><th>Preis €</th><th>Pfand</th><th>Kategorie</th><th>Kachel</th><th>Sorte</th><th></th></tr></thead><tbody>${menu.items.map(i=>`<tr data-id="${esc(i.id)}"><td data-l="Name"><input data-f="n" value="${esc(i.n)}"></td><td data-l="Preis €"><input class="pr" data-f="p" inputmode="decimal" value="${(i.p/100).toFixed(2).replace('.',',')}" ${i.chk?'style="border-color:var(--gold);color:var(--gold)"':''}></td><td data-l="Pfand"><select data-f="pf">${pfO(i.pf)}</select></td><td data-l="Kategorie"><select data-f="cat">${catO(i.cat)}</select></td><td data-l="Kachel"><input data-f="g" value="${esc(i.g||'')}" placeholder="eigene Kachel"></td><td data-l="Sorte"><input data-f="vn" value="${esc(i.vn||'')}" placeholder="–"></td><td><button class="btn sm danger" data-del="${esc(i.id)}">Entfernen</button></td></tr>`).join('')}</tbody></table>
@@ -753,7 +766,54 @@ async function savePrices(b){
 
 function renderAll(){renderBadge();if(view==='poff')renderPoff();if(view==='kasse'||view==='frei')renderKasse();if(view==='stats')renderStats();if(view==='preise'&&!document.activeElement?.closest('#v-preise'))renderPreise();if(view!=='kasse'&&view!=='frei')renderCart()}
 
+/* ---- Poffertjes-Display: Bestellungen live über ntfy.sh ---- */
+const TOPIC='geschwisterzauber-poff-k7q3x9m2v8',KQ='wmkasse-kitchen',OB='wmkasse-outbox';
+let quietPub=false,outbox=[],kq={},kOn=false,es=null,esOk=false,actx=null;
+try{outbox=JSON.parse(localStorage.getItem(OB)||'[]')}catch(e){outbox=[]}
+try{kq=JSON.parse(localStorage.getItem(KQ)||'{}')}catch(e){kq={}}
+try{kOn=localStorage.getItem('wmkasse-kmode')==='1'}catch(e){}
+const saveOB=()=>{try{localStorage.setItem(OB,JSON.stringify(outbox.slice(-300)))}catch(e){}};
+const saveKQ=()=>{try{localStorage.setItem(KQ,JSON.stringify(kq))}catch(e){}};
+function pub(m){m.dev=myDev;m.at=Date.now();outbox.push(m);saveOB();sendOB()}
+function pubOrder(r){pub({t:r.void?'v':'o',id:r.id,ts:r.ts,day:r.day,pq:r.void?undefined:r.pq.map(x=>({no:x.no,n:x.n,d:x.d||0}))})}
+let sending=false;
+async function sendOB(){if(sending||!outbox.length)return;sending=true;
+  try{while(outbox.length){const m=outbox[0];const res=await fetch('https://ntfy.sh/'+TOPIC,{method:'POST',body:JSON.stringify(m)});if(!res.ok)throw 0;outbox.shift();saveOB()}}
+  catch(e){setTimeout(sendOB,8000)}sending=false;kStat()}
+function onMsg(m){if(!m||!m.t||!m.id)return;
+  // Kasse: Erledigt-Status vom Display übernehmen
+  const r=sales[m.id];
+  if(m.t==='d'&&r&&Array.isArray(r.pq)&&r.pq[m.i]&&(r.pq[m.i].d||0)!==(m.d||0)){const n=clone(r);n.pq[m.i].d=m.d||0;n.u=Date.now();quietPub=true;store(n);quietPub=false;save();flush();if(!kOn)renderAll()}
+  // Display-Liste
+  if(m.t==='o'){const old=kq[m.id];kq[m.id]={ts:m.ts,day:m.day,pq:m.pq||[]};if(!old&&kOn&&m.day===dayKey(Date.now())&&(Date.now()-m.at)<60000)ding()}
+  else if(m.t==='v'){if(kq[m.id])kq[m.id].void=1}
+  else if(m.t==='d'){const o=kq[m.id];if(o&&o.pq[m.i])o.pq[m.i].d=m.d||0}
+  saveKQ();if(kOn)renderKitchen()}
+function connect(){try{if(es)es.close()}catch(e){}
+  try{es=new EventSource(`https://ntfy.sh/${TOPIC}/sse?since=12h`)}catch(e){es=null;return}
+  es.onopen=()=>{esOk=true;kStat();sendOB()};
+  es.onerror=()=>{esOk=false;kStat()};
+  es.onmessage=e=>{try{const d=JSON.parse(e.data);if(d.event==='message'&&d.message)onMsg(JSON.parse(d.message))}catch(x){}}}
+addEventListener('online',()=>{sendOB()});
+function ding(){try{if(!actx)return;const o=actx.createOscillator(),g=actx.createGain();o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(.0001,actx.currentTime);g.gain.exponentialRampToValueAtTime(.4,actx.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,actx.currentTime+.6);o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.65)}catch(e){}
+  try{navigator.vibrate&&navigator.vibrate(200)}catch(e){}}
+function kStat(){const el=$('kstat');if(el){el.className='kst '+(esOk?'ok':'');el.textContent=esOk?'Verbunden':'Keine Verbindung – versucht es weiter'}
+  const ks=$('kassestat');if(ks){ks.hidden=!outbox.length;ks.textContent=outbox.length?`${outbox.length} Poffertjes-Meldung(en) noch nicht ans Display gesendet`:''}}
+function kOpen(){const o=[],d=dayKey(Date.now());for(const [id,r] of Object.entries(kq)){if(r.void||r.day!==d)continue;r.pq.forEach((x,i)=>o.push({id,i,no:x.no,n:x.n,d:x.d||0,ts:r.ts}))}return o}
+function renderKitchen(){const k=$('kitchen');if(!k)return;const all=kOpen(),op=all.filter(x=>!x.d).sort((a,b)=>a.ts-b.ts||a.no-b.no),dn=all.filter(x=>x.d).sort((a,b)=>b.d-a.d).slice(0,8);
+  const sum={};for(const x of op)sum[x.n]=(sum[x.n]||0)+1;
+  $('kbody').innerHTML=`<p class="psum">${op.length?`<b>${op.length} offen</b> · zu backen: ${Object.entries(sum).map(([n,q])=>`<b>${q}×</b> ${esc(n)}`).join(' · ')}`:'Keine offenen Bestellungen. Neue erscheinen hier automatisch.'}</p>
+  <div class="pgrid kgrid">${op.map(x=>{const m=Math.floor((Date.now()-x.ts)/60000);return`<button class="pcard ${m>=10?'late':''}" data-kdone="${esc(x.id)}" data-ki="${x.i}"><div class="ph"><span class="pn">Nr. ${x.no}</span><span>${m<1?'gerade eben':m+' Min'}</span></div><ul><li>${esc(x.n)}</li></ul><span class="pok">Antippen = fertig</span></button>`}).join('')}</div>
+  ${dn.length?`<h3 class="pdh">Zuletzt fertig</h3><div class="pgrid">${dn.map(x=>`<div class="pcard done"><div class="ph"><span class="pn">Nr. ${x.no}</span></div><ul><li>${esc(x.n)}</li></ul><button class="btn sm" data-kundo="${esc(x.id)}" data-ki="${x.i}">Wieder öffnen</button></div>`).join('')}</div>`:''}`;
+  $('kclock').textContent=new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});kStat()}
+function kSet(id,i,v){const o=kq[id];if(o&&o.pq[i])o.pq[i].d=v;saveKQ();pub({t:'d',id,i,d:v});renderKitchen()}
+function kEnter(){kOn=true;try{localStorage.setItem('wmkasse-kmode','1')}catch(e){}try{actx=actx||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}$('kitchen').hidden=false;document.body.style.overflow='hidden';renderKitchen()}
+let kExitArm=0;
+function kExit(b){if(!kExitArm){kExitArm=1;b.textContent='Wirklich zur Kasse?';setTimeout(()=>{kExitArm=0;b.textContent='Zur Kasse'},3000);return}
+  kExitArm=0;kOn=false;try{localStorage.setItem('wmkasse-kmode','0')}catch(e){}$('kitchen').hidden=true;document.body.style.overflow='';renderAll()}
+setInterval(()=>{if(kOn)renderKitchen()},20000);
 load();migrate(menu);save();if(!myDev){myDev=Math.random().toString(36).slice(2,10);save()}renderKasse();setSync();
+connect();sendOB();if(kOn){$('kitchen').hidden=false;document.body.style.overflow='hidden';renderKitchen();document.addEventListener('click',()=>{try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume&&actx.resume()}catch(e){}},{once:true})}
 if(!inFrame&&!STANDALONE&&!hintOff&&/iPad|iPhone|Macintosh/.test(navigator.userAgent)&&'ontouchend' in document)$('hint').hidden=false;
 if(!inFrame&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
